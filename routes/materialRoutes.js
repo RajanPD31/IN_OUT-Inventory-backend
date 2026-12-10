@@ -2,38 +2,41 @@ import express from "express";
 
 import {
   createMaterial,
-  getAllMaterials,
-  getActiveMaterials,
-  getMaterialById,
+  deleteMaterial,
+  getMaterial,
+  listMaterials,
   updateMaterial,
 } from "../controllers/materialController.js";
-
-import validateMiddleware from "../middleware/validateMiddleware.js";
-import { materialSchema } from "../validations/materialValidation.js";
+import { requireAdmin } from "../middleware/authMiddleware.js";
+import validateRequest from "../middleware/validateRequest.js";
+import {
+  createMaterialSchema,
+  listMaterialsQuerySchema,
+  materialIdParamsSchema,
+  updateMaterialSchema,
+} from "../validators/materialValidator.js";
 
 const router = express.Router();
 
-// Create material
-router.post(
-  "/",
-  validateMiddleware(materialSchema),
-  createMaterial
-);
+// Public: read the combined register.
+router.get("/", validateRequest({ query: listMaterialsQuerySchema }), listMaterials);
+router.get("/:id", validateRequest({ params: materialIdParamsSchema }), getMaterial);
 
-// Get all materials
-router.get("/", getAllMaterials);
+// Admin only: auth is checked before the body is validated.
+router.post("/", requireAdmin, validateRequest({ body: createMaterialSchema }), createMaterial);
 
-// Get active materials
-router.get("/active", getActiveMaterials);
-
-// Get material by ID
-router.get("/:id", getMaterialById);
-
-// Update material
 router.put(
   "/:id",
-  validateMiddleware(materialSchema),
+  requireAdmin,
+  validateRequest({ params: materialIdParamsSchema, body: updateMaterialSchema }),
   updateMaterial
+);
+
+router.delete(
+  "/:id",
+  requireAdmin,
+  validateRequest({ params: materialIdParamsSchema }),
+  deleteMaterial
 );
 
 export default router;

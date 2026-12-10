@@ -1,66 +1,133 @@
-import {
-  createMaterial as createMaterialService,
-  getAllMaterials as getAllMaterialsService,
-  getActiveMaterials as getActiveMaterialsService,
-  getMaterialById as getMaterialByIdService,
-  updateMaterial as updateMaterialService,
-} from "../services/materialService.js";
-
+import Material, { PUBLIC_FIELDS, toMaterialResponse } from "../models/Material.js";
 import asyncHandler from "../utils/asyncHandler.js";
+import { notFound } from "../utils/apiError.js";
 
-// Create new material
+const QUERY_TIMEOUT_MS = 5_000;
+const SEARCH_FIELDS = ["description", "techName", "pageNo", "gatepassNo", "invoiceNo", "location"];
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Every value here comes from the Zod-validated query; no client object or
+// operator is passed through to MongoDB.
+const buildFilter = ({ type, from, to, search }) => {
+  const filter = {};
+
+  if (type) filter.type = type;
+
+  if (from || to) {
+    filter.date = {};
+    if (from) filter.date.$gte = from;
+    if (to) filter.date.$lte = to;
+  }
+
+  if (search) {
+    const pattern = new RegExp(escapeRegex(search), "i");
+    filter.$or = SEARCH_FIELDS.map((field) => ({ [field]: pattern }));
+  }
+
+  return filter;
+};
+
+// Sort field comes from an allowlist; _id is the stable tiebreaker.
+const buildSort = (sortBy, order) => {
+  const direction = order === "asc" ? 1 : -1;
+
+  if (sortBy === "date") {
+    return { date: direction, time: direction, _id: direction };
+  }
+
+  return { [sortBy]: direction, _id: direction };
+};
+
+// GET /api/materials
+export const listMaterials = asyncHandler(async (req, res) => {
+  const { page, limit, sortBy, order, ...filters } = req.validated.query;
+  const filter = buildFilter(filters);
+
+  const [records, total] = await Promise.all([
+    Material.find(filter)
+      .select(PUBLIC_FIELDS)
+      .sort(buildSort(sortBy, order))
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .maxTimeMS(QUERY_TIMEOUT_MS)
+      .lean(),
+    Material.countDocuments(filter).maxTimeMS(QUERY_TIMEOUT_MS),
+  ]);
+
+  const totalPages = Math.ceil(total / limit);
+
+  res.status(200).json({
+    success: true,
+    data: records.map(toMaterialResponse),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPrevPage: page > 1,
+    },
+  });
+});
+
+// GET /api/materials/:id
+export const getMaterial = asyncHandler(async (req, res) => {
+  const record = await Material.findById(req.validated.params.id)
+    .select(PUBLIC_FIELDS)
+    .maxTimeMS(QUERY_TIMEOUT_MS)
+    .lean();
+
+  if (!record) throw notFound("Material record not found");
+
+  res.status(200).json({
+    success: true,
+    data: toMaterialResponse(record),
+  });
+});
+
+// POST /api/materials
 export const createMaterial = asyncHandler(async (req, res) => {
-  const material = await createMaterialService(req.body);
+  const record = await Material.create(req.validated.body);
 
   res.status(201).json({
     success: true,
-    message: "Material created successfully",
-    data: material,
+    message: `${record.type} record created successfully`,
+    data: record.toJSON(),
   });
 });
 
-// Get all materials
-export const getAllMaterials = asyncHandler(async (req, res) => {
-  const materials = await getAllMaterialsService();
-
-  res.status(200).json({
-    success: true,
-    count: materials.length,
-    data: materials,
-  });
-});
-
-// Get active materials
-export const getActiveMaterials = asyncHandler(async (req, res) => {
-  const materials = await getActiveMaterialsService();
-
-  res.status(200).json({
-    success: true,
-    count: materials.length,
-    data: materials,
-  });
-});
-
-// Get material by ID
-export const getMaterialById = asyncHandler(async (req, res) => {
-  const material = await getMaterialByIdService(req.params.id);
-
-  res.status(200).json({
-    success: true,
-    data: material,
-  });
-});
-
-// Update material
+// PUT /api/materials/:id
 export const updateMaterial = asyncHandler(async (req, res) => {
-  const material = await updateMaterialService(
-    req.params.id,
-    req.body
+  const record = await Material.findById(req.validated.params.id).maxTimeMS(
+    QUERY_TIMEOUT_MS
   );
 
+  if (!record) throw notFound("Material record not found");
+
+  // Body is already restricted to allowlisted register fields; save() then
+  // runs the full schema validation on the merged record.
+  record.set(req.validated.body);
+  await record.save();
+
   res.status(200).json({
     success: true,
-    message: "Material updated successfully",
-    data: material,
+    message: "Record updated successfully",
+    data: record.toJSON(),
+  });
+});
+
+// DELETE /api/materials/:id
+export const deleteMaterial = asyncHandler(async (req, res) => {
+  const record = await Material.findByIdAndDelete(req.validated.params.id).maxTimeMS(
+    QUERY_TIMEOUT_MS
+  );
+
+  if (!record) throw notFound("Material record not found");
+
+  res.status(200).json({
+    success: true,
+    message: "Record deleted successfully",
+    data: { id: String(record._id) },
   });
 });
