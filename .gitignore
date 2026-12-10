@@ -1,10 +1,9 @@
 # Dependencies
 node_modules/
 
-# Environment variables (keep .env.example tracked)
+# Environment variables (including .env.example) stay local
 .env
 .env.*
-!.env.example
 
 # Logs
 *.log
