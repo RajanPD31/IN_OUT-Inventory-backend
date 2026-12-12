@@ -131,3 +131,34 @@ export const deleteMaterial = asyncHandler(async (req, res) => {
     data: { id: String(record._id) },
   });
 });
+
+// GET /api/materials/stats
+// Register-wide totals in one round trip: counts and qty sums per type, plus
+// how many rows fall on the caller's "today".
+export const materialStats = asyncHandler(async (req, res) => {
+  const { today } = req.validated.query;
+
+  const [byType, todayCount] = await Promise.all([
+    Material.aggregate([{ $group: { _id: "$type", count: { $sum: 1 }, qty: { $sum: "$qty" } } }]).option({
+      maxTimeMS: QUERY_TIMEOUT_MS,
+    }),
+    today ? Material.countDocuments({ date: today }).maxTimeMS(QUERY_TIMEOUT_MS) : null,
+  ]);
+
+  const group = (type) => byType.find((g) => g._id === type) ?? { count: 0, qty: 0 };
+  const inGroup = group("IN");
+  const outGroup = group("OUT");
+
+  res.set("Cache-Control", "no-store");
+  res.status(200).json({
+    success: true,
+    data: {
+      total: inGroup.count + outGroup.count,
+      inCount: inGroup.count,
+      outCount: outGroup.count,
+      inQty: inGroup.qty,
+      outQty: outGroup.qty,
+      todayCount,
+    },
+  });
+});

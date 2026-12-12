@@ -4,6 +4,10 @@ import { z } from "zod";
 dotenv.config({ quiet: true });
 
 const DURATION_PATTERN = /^\d+(ms|s|m|h|d)?$/;
+
+// Production frontend(s), always allowed in addition to FRONTEND_ORIGIN, so a
+// missing or stale FRONTEND_ORIGIN on the host cannot lock the live site out.
+const BUILT_IN_FRONTEND_ORIGINS = Object.freeze(["https://in-out-inventory-frontend.netlify.app"]);
 const BCRYPT_HASH_PATTERN = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
 
 const envSchema = z
@@ -139,7 +143,7 @@ const config = Object.freeze({
         ? env.COOKIE_SECURE === "true"
         : env.NODE_ENV === "production",
   }),
-  frontendOrigins: Object.freeze(env.FRONTEND_ORIGIN),
+  frontendOrigins: Object.freeze([...new Set([...env.FRONTEND_ORIGIN, ...BUILT_IN_FRONTEND_ORIGINS])]),
   trustProxy: env.TRUST_PROXY,
   rateLimit: Object.freeze({
     loginMax: env.LOGIN_RATE_LIMIT_MAX,

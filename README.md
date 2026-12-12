@@ -44,6 +44,7 @@ The API rejects any field not in this table, including `_id`, `createdAt` and `u
 | GET | `/api/auth/me` | admin |
 | POST | `/api/auth/logout` | anyone (only clears the cookie) |
 | GET | `/api/materials` | public |
+| GET | `/api/materials/stats` | public; counts and qty totals per IN/OUT; optional `today=YYYY-MM-DD` adds `todayCount` |
 | GET | `/api/materials/:id` | public |
 | POST | `/api/materials` | admin |
 | PUT | `/api/materials/:id` | admin; partial update; required fields cannot be cleared |
@@ -89,13 +90,13 @@ When testing with Postman or curl, add the same header to POST, PUT and DELETE r
 - **Session.** The admin session is an HS256 JWT in an HttpOnly cookie. The cookie expires with the token, is `Secure` in production and uses `Path=/`. The token is never returned in a JSON response.
 - **Invalidating sessions.** Changing `ADMIN_PASSWORD_HASH` or `ADMIN_USERNAME` invalidates every existing session. Changing `JWT_SECRET` also does.
 - **CSRF.** For POST, PUT and DELETE requests, the browser's `Origin` (or `Referer`) must be in `FRONTEND_ORIGIN`, and the custom header above is required.
-- **CORS.** Only the exact origins in `FRONTEND_ORIGIN` get CORS headers, and wildcards are refused at startup.
+- **CORS.** Only the exact origins in `FRONTEND_ORIGIN`, plus the production frontend `https://in-out-inventory-frontend.netlify.app` (built into `config/env.js`), get CORS headers. Wildcards are refused at startup.
 - **Hosting topology.**
   - If the frontend and API are on the same site (for example `app.example.com` and `api.example.com`), use `COOKIE_SAMESITE=lax`.
   - If they are on different sites, use `COOKIE_SAMESITE=none` with HTTPS.
 - **Rate limits.**
   - Login is limited per IP and per username.
-  - All other `/api` routes share a general limit.
+  - All other `/api` routes share a general limit (`API_RATE_LIMIT_MAX` per `API_RATE_LIMIT_WINDOW_MINUTES`, default 300 per 15 minutes). Auth routes are not counted against it, so a busy register never blocks signing in.
   - The limiter keeps its counts in memory, so with more than one instance you need a shared store such as Redis.
 - **Other protections.** Helmet headers, a 10 KB JSON body limit, strict query parsing and 5-second database query timeouts.
 - **Errors.** Production errors never include stack traces.

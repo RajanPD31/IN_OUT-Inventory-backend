@@ -44,11 +44,15 @@ const rateLimitHandler = (message) => (_req, _res, next) =>
 
 // NOTE: the default in-memory store counts per process. When running more
 // than one instance, configure a shared store (e.g. Redis).
+// Auth routes are skipped: login has its own stricter per-IP and per-account
+// limiters, and /me and /logout are cheap. This way heavy register use can
+// never lock an admin out of signing in or checking their session.
 export const apiLimiter = rateLimit({
   windowMs: config.rateLimit.apiWindowMs,
   limit: config.rateLimit.apiMax,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+  skip: (req) => req.path.startsWith("/auth/"),
   handler: rateLimitHandler("Too many requests, please try again later"),
 });
 

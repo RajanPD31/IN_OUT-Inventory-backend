@@ -164,6 +164,27 @@ describe("CSRF and CORS", () => {
     const bad = await request("GET", "/api/materials", { headers: { Origin: "https://evil.example" } });
     assert.equal(bad.headers.get("access-control-allow-origin"), null);
   });
+
+  test("the production Netlify frontend is always allowed", async () => {
+    const live = "https://in-out-inventory-frontend.netlify.app";
+    const read = await request("GET", "/api/materials", { headers: { Origin: live } });
+    assert.equal(read.headers.get("access-control-allow-origin"), live);
+
+    const preflight = await fetch(`${baseUrl}/api/materials`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: live,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type,x-requested-with",
+      },
+    });
+    assert.equal(preflight.headers.get("access-control-allow-origin"), live);
+    assert.equal(preflight.headers.get("access-control-allow-credentials"), "true");
+
+    // Writes from it pass the CSRF origin check (and then need a session).
+    const write = await request("POST", "/api/materials", { body: validRow(), headers: { Origin: live } });
+    assert.equal(write.status, 401);
+  });
 });
 
 describe("materials", () => {
@@ -296,6 +317,25 @@ describe("materials", () => {
     assert.equal((await request("GET", "/api/materials?type[$ne]=IN")).status, 200);
     assert.equal((await request("GET", "/api/materials?type=IN&type=OUT")).status, 400);
     assert.equal((await request("GET", "/api/materials?from=2026-02-01&to=2026-01-01")).status, 400);
+  });
+
+  test("stats returns per-type counts, qty totals and today's count", async () => {
+    const stats = await request("GET", "/api/materials/stats?today=2026-01-03");
+    assert.equal(stats.status, 200);
+
+    const inTotal = (await request("GET", "/api/materials?type=IN")).json.pagination.total;
+    const outTotal = (await request("GET", "/api/materials?type=OUT")).json.pagination.total;
+    const { total, inCount, outCount, inQty, outQty, todayCount } = stats.json.data;
+
+    assert.equal(total, 7);
+    assert.equal(inCount, inTotal);
+    assert.equal(outCount, outTotal);
+    assert.equal(typeof inQty, "number");
+    assert.equal(typeof outQty, "number");
+    assert.equal(todayCount, 1);
+
+    assert.equal((await request("GET", "/api/materials/stats")).json.data.todayCount, null);
+    assert.equal((await request("GET", "/api/materials/stats?today=2026-02-30")).status, 400);
   });
 
   test("admin deletes a row; second delete is 404", async () => {

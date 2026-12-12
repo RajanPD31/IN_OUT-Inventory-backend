@@ -176,3 +176,9 @@ export const listMaterialsQuerySchema = z
     path: ["from"],
     message: "from must be on or before to",
   });
+
+// GET /api/materials/stats. "today" is the caller's local calendar date, so
+// the "entries today" count matches what the user sees as today.
+export const materialStatsQuerySchema = z.object({
+  today: z.preprocess(emptyToUndefined, dateOnly("today").optional()),
+});
