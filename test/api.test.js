@@ -24,6 +24,7 @@ Object.assign(process.env, {
 const { default: app } = await import("../app.js");
 const { connectDB, disconnectDB } = await import("../config/db.js");
 const { default: Material } = await import("../models/Material.js");
+const { default: AdminSession } = await import("../models/AdminSession.js");
 
 let server;
 let baseUrl;
@@ -45,6 +46,14 @@ const request = async (method, path, { body, cookie, headers = {} } = {}) => {
   return { status: response.status, headers: response.headers, json: text ? JSON.parse(text) : null };
 };
 
+const loginAsAdmin = async () => {
+  const res = await request("POST", "/api/auth/login", {
+    body: { username: "admin", password: ADMIN_PASSWORD },
+  });
+  assert.equal(res.status, 200);
+  return res.headers.get("set-cookie").split(";")[0];
+};
+
 const validRow = (overrides = {}) => ({
   date: "2026-12-10",
   time: "12:30",
@@ -62,6 +71,7 @@ const validRow = (overrides = {}) => ({
 before(async () => {
   await connectDB();
   await Material.deleteMany({});
+  await AdminSession.deleteMany({});
   await Material.syncIndexes();
   server = app.listen(0);
   await new Promise((resolve) => server.once("listening", resolve));
@@ -70,6 +80,7 @@ before(async () => {
 
 after(async () => {
   await Material.deleteMany({});
+  await AdminSession.deleteMany({});
   await new Promise((resolve) => server.close(resolve));
   await disconnectDB();
 });
@@ -189,6 +200,11 @@ describe("CSRF and CORS", () => {
 
 describe("materials", () => {
   let createdId;
+
+  // The auth tests logged out, which ends that session server-side.
+  before(async () => {
+    adminCookie = await loginAsAdmin();
+  });
 
   test("public cannot write", async () => {
     assert.equal((await request("POST", "/api/materials", { body: validRow() })).status, 401);
@@ -343,6 +359,33 @@ describe("materials", () => {
     assert.equal(res.status, 200);
     const again = await request("DELETE", `/api/materials/${createdId}`, { cookie: adminCookie });
     assert.equal(again.status, 404);
+  });
+});
+
+describe("single active admin session", () => {
+  test("a new login signs out the previous device", async () => {
+    const laptop = await loginAsAdmin();
+    const phone = await loginAsAdmin();
+
+    const stale = await request("GET", "/api/auth/me", { cookie: laptop });
+    assert.equal(stale.status, 401);
+    assert.match(stale.json.message, /another device/);
+    assert.match(stale.headers.get("set-cookie"), /adminToken=;/);
+
+    assert.equal((await request("POST", "/api/materials", { cookie: laptop, body: validRow() })).status, 401);
+    assert.equal((await request("GET", "/api/auth/me", { cookie: phone })).status, 200);
+    assert.equal((await request("POST", "/api/materials", { cookie: phone, body: validRow() })).status, 201);
+  });
+
+  test("logging out an old device does not sign out the current one; logout ends the session", async () => {
+    const laptop = await loginAsAdmin();
+    const phone = await loginAsAdmin();
+
+    await request("POST", "/api/auth/logout", { cookie: laptop });
+    assert.equal((await request("GET", "/api/auth/me", { cookie: phone })).status, 200);
+
+    await request("POST", "/api/auth/logout", { cookie: phone });
+    assert.equal((await request("GET", "/api/auth/me", { cookie: phone })).status, 401);
   });
 });
 

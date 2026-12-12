@@ -1,11 +1,15 @@
 import jwt from "jsonwebtoken";
 
 import { ApiError } from "../utils/apiError.js";
+import { isCurrentAdminSession } from "../utils/adminSession.js";
 import { ADMIN_ROLE, verifyAdminToken } from "../utils/authToken.js";
 import { clearAuthCookie, getAuthCookie } from "../utils/cookies.js";
 
+export const SESSION_REPLACED_MESSAGE =
+  "You were logged out because this admin account signed in on another device";
+
 // Authorization boundary for every write. Hidden frontend buttons are not.
-export const requireAdmin = (req, res, next) => {
+export const requireAdmin = async (req, res, next) => {
   const token = getAuthCookie(req);
 
   if (!token) {
@@ -31,6 +35,18 @@ export const requireAdmin = (req, res, next) => {
 
   if (session.role !== ADMIN_ROLE) {
     return next(new ApiError(403, "You do not have permission to perform this action"));
+  }
+
+  // Only the most recent login is valid: a login elsewhere replaces it.
+  let isCurrent;
+  try {
+    isCurrent = await isCurrentAdminSession(session.username, session.sid);
+  } catch (error) {
+    return next(error);
+  }
+  if (!isCurrent) {
+    clearAuthCookie(res);
+    return next(new ApiError(401, SESSION_REPLACED_MESSAGE));
   }
 
   req.admin = {

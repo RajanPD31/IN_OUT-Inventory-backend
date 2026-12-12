@@ -13,8 +13,9 @@ const credentialVersion = createHash("sha256")
   .digest("base64url")
   .slice(0, 16);
 
-export const signAdminToken = (username) => {
-  const token = jwt.sign({ role: ADMIN_ROLE, cv: credentialVersion }, config.jwt.secret, {
+// `sid` ties the token to one server-side session (see utils/adminSession.js).
+export const signAdminToken = (username, sid) => {
+  const token = jwt.sign({ role: ADMIN_ROLE, cv: credentialVersion, sid }, config.jwt.secret, {
     algorithm: ALGORITHM,
     expiresIn: config.jwt.expiresIn,
     issuer: config.jwt.issuer,
@@ -42,6 +43,7 @@ export const verifyAdminToken = (token) => {
   return {
     username: payload.sub,
     role: payload.role,
+    sid: payload.sid,
     expiresAt: new Date(payload.exp * 1000),
     isCurrentCredential:
       payload.sub === config.admin.username && payload.cv === credentialVersion,

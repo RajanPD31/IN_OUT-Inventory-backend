@@ -4,8 +4,9 @@ import bcrypt from "bcrypt";
 import config from "../config/env.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/apiError.js";
-import { signAdminToken } from "../utils/authToken.js";
-import { clearAuthCookie, setAuthCookie } from "../utils/cookies.js";
+import { signAdminToken, verifyAdminToken } from "../utils/authToken.js";
+import { startAdminSession, endAdminSession } from "../utils/adminSession.js";
+import { clearAuthCookie, getAuthCookie, setAuthCookie } from "../utils/cookies.js";
 import logger from "../utils/logger.js";
 
 const digest = (value) => createHash("sha256").update(value, "utf8").digest();
@@ -29,7 +30,9 @@ export const login = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Invalid username or password");
   }
 
-  const { token, expiresAt } = signAdminToken(config.admin.username);
+  // Starting a new session invalidates the admin's session on any other device.
+  const sid = await startAdminSession(config.admin.username);
+  const { token, expiresAt } = signAdminToken(config.admin.username, sid);
   setAuthCookie(res, token, expiresAt);
 
   logger.info("admin login succeeded", { requestId: req.id, ip: req.ip });
@@ -57,11 +60,22 @@ export const me = (req, res) => {
 };
 
 // POST /api/auth/logout
-export const logout = (req, res) => {
+export const logout = asyncHandler(async (req, res) => {
+  // Also end the session server-side, so a copied cookie stops working too.
+  const token = getAuthCookie(req);
+  if (token) {
+    try {
+      const session = verifyAdminToken(token);
+      await endAdminSession(session.username, session.sid);
+    } catch {
+      // Invalid or expired token: nothing to end.
+    }
+  }
+
   clearAuthCookie(res);
 
   res.status(200).json({
     success: true,
     message: "Logged out successfully",
   });
-};
+});
