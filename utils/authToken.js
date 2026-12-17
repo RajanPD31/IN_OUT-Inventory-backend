@@ -44,6 +44,7 @@ export const verifyAdminToken = (token) => {
     username: payload.sub,
     role: payload.role,
     sid: payload.sid,
+    issuedAt: new Date(payload.iat * 1000),
     expiresAt: new Date(payload.exp * 1000),
     isCurrentCredential:
       payload.sub === config.admin.username && payload.cv === credentialVersion,

@@ -35,7 +35,7 @@ const envSchema = z
       .string()
       .trim()
       .regex(DURATION_PATTERN, "must look like 30m, 8h, 1d")
-      .default("30m"),
+      .default("8h"),
 
     COOKIE_NAME: z
       .string()

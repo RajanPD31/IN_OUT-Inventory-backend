@@ -389,6 +389,36 @@ describe("single active admin session", () => {
   });
 });
 
+describe("sliding admin session", () => {
+  test("renews the cookie once more than half the session has passed", async () => {
+    const cookie = await loginAsAdmin();
+    const { default: jwt } = await import("jsonwebtoken");
+    const fresh = jwt.decode(cookie.split("=")[1]);
+
+    // Fresh token: no renewal.
+    const early = await request("GET", "/api/auth/me", { cookie });
+    assert.equal(early.status, 200);
+    assert.equal(early.headers.get("set-cookie"), null);
+
+    // Same session, but 20 of its 30 minutes already used.
+    const now = Math.floor(Date.now() / 1000);
+    const aged = jwt.sign(
+      { role: fresh.role, cv: fresh.cv, sid: fresh.sid, iat: now - 20 * 60, exp: now + 10 * 60 },
+      process.env.JWT_SECRET,
+      { algorithm: "HS256", issuer: fresh.iss, audience: fresh.aud, subject: fresh.sub }
+    );
+    const renewed = await request("GET", "/api/auth/me", { cookie: `adminToken=${aged}` });
+    assert.equal(renewed.status, 200);
+    const newCookie = renewed.headers.get("set-cookie");
+    assert.match(newCookie, /^adminToken=/);
+    assert.ok(new Date(renewed.json.data.expiresAt) - Date.now() > 25 * 60 * 1000);
+
+    // The renewed token works and belongs to the same session.
+    const next = await request("GET", "/api/auth/me", { cookie: newCookie.split(";")[0] });
+    assert.equal(next.status, 200);
+  });
+});
+
 describe("login rate limiting", () => {
   test("throttles repeated failed logins", async () => {
     let last;

@@ -87,7 +87,7 @@ When testing with Postman or curl, add the same header to POST, PUT and DELETE r
 
 ## Security model
 
-- **Session.** The admin session is an HS256 JWT in an HttpOnly cookie. The cookie expires with the token, is `Secure` in production and uses `Path=/`. The token is never returned in a JSON response.
+- **Session.** The admin session is an HS256 JWT in an HttpOnly cookie. It lasts `JWT_EXPIRES_IN` (default 8h) and slides: once more than half of it has passed, the next admin request gets a fresh cookie, so an active admin stays signed in and only inactivity ends the session. Only one admin session is valid at a time; logging in on another device signs out the previous one. The cookie expires with the token, is `Secure` in production and uses `Path=/`. The token is never returned in a JSON response.
 - **Invalidating sessions.** Changing `ADMIN_PASSWORD_HASH` or `ADMIN_USERNAME` invalidates every existing session. Changing `JWT_SECRET` also does.
 - **CSRF.** For POST, PUT and DELETE requests, the browser's `Origin` (or `Referer`) must be in `FRONTEND_ORIGIN`, and the custom header above is required.
 - **CORS.** Only the exact origins in `FRONTEND_ORIGIN`, plus the production frontend `https://in-out-inventory-frontend.netlify.app` (built into `config/env.js`), get CORS headers. Wildcards are refused at startup.
@@ -112,3 +112,7 @@ When testing with Postman or curl, add the same header to POST, PUT and DELETE r
 - [ ] Point the load balancer or monitoring health check at `/api/health`.
 - [ ] Schedule backups (e.g. `mongodump`) and test a restore.
 - [ ] The process shuts down gracefully on `SIGTERM`/`SIGINT`, with a 10-second limit. Make sure your process manager sends `SIGTERM`.
+
+## Keeping the API awake (Render free plan)
+
+Render's free instances sleep after about 15 minutes without traffic, and the first request then takes up to a minute. `.github/workflows/keep-alive.yml` pings `/api/health` every 10 minutes from GitHub Actions to prevent that. Update `API_URL` in that file if the backend URL changes. One always-on free service uses about 744 of Render's 750 free instance hours per month.

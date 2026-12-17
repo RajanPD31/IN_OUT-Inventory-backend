@@ -2,8 +2,8 @@ import jwt from "jsonwebtoken";
 
 import { ApiError } from "../utils/apiError.js";
 import { isCurrentAdminSession } from "../utils/adminSession.js";
-import { ADMIN_ROLE, verifyAdminToken } from "../utils/authToken.js";
-import { clearAuthCookie, getAuthCookie } from "../utils/cookies.js";
+import { ADMIN_ROLE, signAdminToken, verifyAdminToken } from "../utils/authToken.js";
+import { clearAuthCookie, getAuthCookie, setAuthCookie } from "../utils/cookies.js";
 
 export const SESSION_REPLACED_MESSAGE =
   "You were logged out because this admin account signed in on another device";
@@ -49,10 +49,21 @@ export const requireAdmin = async (req, res, next) => {
     return next(new ApiError(401, SESSION_REPLACED_MESSAGE));
   }
 
+  // Sliding session: once more than half the token's lifetime has passed,
+  // issue a fresh token for the same session. An admin who keeps using the app
+  // stays signed in; only real inactivity (or a login elsewhere) ends it.
+  let { expiresAt } = session;
+  const lifetimeMs = session.expiresAt - session.issuedAt;
+  if (lifetimeMs > 0 && session.expiresAt - Date.now() < lifetimeMs / 2) {
+    const renewed = signAdminToken(session.username, session.sid);
+    setAuthCookie(res, renewed.token, renewed.expiresAt);
+    expiresAt = renewed.expiresAt;
+  }
+
   req.admin = {
     username: session.username,
     role: session.role,
-    expiresAt: session.expiresAt,
+    expiresAt,
   };
   next();
 };
